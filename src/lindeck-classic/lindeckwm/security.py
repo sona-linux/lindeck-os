@@ -73,7 +73,7 @@ def chkpwd(user, password, mode="nonull"):
 	"""Sona: whether unix_chkpwd, PAM's helper, accepts the password (None when it can't be run).
 	NixOS has it only as its setuid wrapper, /run/wrappers/bin/unix_chkpwd."""
 	found = find_program("unix_chkpwd")
-	for helper in ([found] if found else []) + ["/usr/bin/unix_chkpwd", "/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd"]:
+	for helper in [found] if found else []:
 		if os.path.exists(helper):
 			try:
 				r = subprocess.run([helper, user, mode], input=password.encode() + b"\0", timeout=10,

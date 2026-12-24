@@ -4,6 +4,7 @@ passwd, unix_chkpwd, sudo, pkexec, Sona Manager or screen reader is ever started
   python3 tests/sona/test_sona.py      (needs PyGObject and GTK 3's typelibs; no display)
 """
 
+import atexit
 import os
 import shutil
 import subprocess
@@ -18,11 +19,12 @@ sys.path.insert(0, SRC)
 
 from lindeckwm import autostart, security, sona  # noqa: E402
 
-#: The folders of sh, tr and cat, which the stand-ins use (and nothing else of the system's).
-TOOLS = sorted({os.path.dirname(shutil.which(n)) for n in ("sh", "tr", "cat")})
-for folder in TOOLS:
-	for name in ("linda", "orca", "sona", "sona-reader", "passwd", "unix_chkpwd", "sudo", "pkexec"):
-		assert not os.path.exists(os.path.join(folder, name)), f"{folder} has {name}: not a safe PATH"
+#: sh, tr and cat, which the stand-ins use, each linked into a folder of their own: nothing else
+#: of the system's is on PATH (on Arch /usr/bin has passwd, sudo and the rest).
+TOOLS = [tempfile.mkdtemp(prefix="lindeck-sona-tools-")]
+atexit.register(shutil.rmtree, TOOLS[0], True)
+for _name in ("sh", "tr", "cat"):
+	os.symlink(os.path.realpath(shutil.which(_name)), os.path.join(TOOLS[0], _name))
 
 
 def standin(folder, name, body):
@@ -43,11 +45,13 @@ class Folder(unittest.TestCase):
 		self.old = (sona.NIXOS_WRAPPERS, os.environ.get("PATH"))
 		# Only the stand-ins: NixOS's real wrappers and the system's programs are out of reach.
 		sona.NIXOS_WRAPPERS = self.wrappers
+		self.old_fhs = sona.FHS_DIRS
+		sona.FHS_DIRS = ()
 		os.environ["PATH"] = ":".join([self.bin] + TOOLS)
-		self.real_paths = ("/usr/bin", "/usr/sbin", "/sbin", "/bin")
 
 	def tearDown(self):
 		sona.NIXOS_WRAPPERS, path = self.old
+		sona.FHS_DIRS = self.old_fhs
 		os.environ["PATH"] = path
 		shutil.rmtree(self.dir)
 
@@ -80,10 +84,9 @@ class LockScreen(Folder):
 		# Without passwd -S and with /etc/shadow unreadable, an empty password tells.
 		if os.access("/etc/shadow", os.R_OK):
 			self.skipTest("/etc/shadow is readable here")
-		if any(os.path.exists(os.path.join(d, "passwd")) for d in self.real_paths):
-			old = security.password_status
-			security.password_status = lambda user: None
-			self.addCleanup(setattr, security, "password_status", old)
+		old = security.password_status
+		security.password_status = lambda user: None
+		self.addCleanup(setattr, security, "password_status", old)
 		standin(self.wrappers, "unix_chkpwd", '[ "$2" = nullok ] && [ -z "$(tr -d \'\\000\')" ]\n')
 		self.assertFalse(security.has_password("someone"))
 		standin(self.wrappers, "unix_chkpwd", "exit 7\n")

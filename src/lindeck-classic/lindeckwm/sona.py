@@ -22,6 +22,8 @@ import threading
 
 #: Where NixOS keeps its setuid programs (unix_chkpwd, pkexec, sudo, passwd).
 NIXOS_WRAPPERS = "/run/wrappers/bin"
+#: Where other systems keep them, looked in after PATH.
+FHS_DIRS = ("/usr/bin", "/usr/sbin", "/sbin", "/bin")
 #: Sona Manager's list of what this NixOS system was built with (sona-tools.nix).
 NIXOS_INSTALLED = "/etc/sona/installed.json"
 
@@ -45,7 +47,7 @@ def find_program(name):
 	p = shutil.which(name)
 	if p:
 		return p
-	for d in ("/usr/bin", "/usr/sbin", "/sbin", "/bin"):
+	for d in FHS_DIRS:
 		p = os.path.join(d, name)
 		if os.path.exists(p):
 			return p
