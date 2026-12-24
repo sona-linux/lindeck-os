@@ -5,4 +5,4 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 exec nix-shell -I nixpkgs=flake:nixpkgs --pure -p 'python3.withPackages (ps: [ ps.pygobject3 ps.xlib ps.pycairo ])' \
 	gtk3 gobject-introspection pango gdk-pixbuf at-spi2-core coreutils \
-	--run "python3 -I '$HERE/test_sona.py' $*"
+	--run "python3 -I -B '$HERE/test_sona.py' $*"
