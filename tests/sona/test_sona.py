@@ -73,7 +73,7 @@ class LockScreen(Folder):
 		standin(self.wrappers, "unix_chkpwd", f"""\
 			echo "$1 $2" >> {log}
 			pw=$(tr -d '\\000')
-			[ "$pw" = right ]
+			[ "$pw" = right ] || exit 7  # PAM_AUTH_ERR, as unix_chkpwd says for a wrong one
 			""")
 		self.assertTrue(security.check_password("someone", "right"))
 		self.assertFalse(security.check_password("someone", "wrong"))
@@ -91,6 +91,11 @@ class LockScreen(Folder):
 		self.assertFalse(security.has_password("someone"))
 		standin(self.wrappers, "unix_chkpwd", "exit 7\n")
 		self.assertTrue(security.has_password("someone"))
+		# Any other answer (no such account, no information) tells nothing, and never locks the
+		# person out: no password is asked for, and one that is checked is not refused for it.
+		standin(self.wrappers, "unix_chkpwd", "exit 9\n")
+		self.assertIsNone(security.chkpwd("someone", "x"))
+		self.assertFalse(security.has_password("someone"))
 
 
 class ScreenReader(Folder):

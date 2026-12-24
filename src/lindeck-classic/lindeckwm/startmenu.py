@@ -9,7 +9,7 @@ import os
 
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
-from . import apps, ui
+from . import apps, sona, ui
 from .ui import Atk
 
 
@@ -359,6 +359,9 @@ class StartMenu:
 		menu = Gtk.Menu()
 		ui.menu_item(menu, "_Restart", self.shell.shut_down, "restart")
 		ui.menu_item(menu, "_Shut down", self.shell.shut_down, "shutdown")
+		if sona.on_sona():
+			# Sona: Shut down turns the computer off, so Log off is here too.
+			ui.menu_item(menu, "_Log off", self.shell.shut_down, "logoff")
 		ui.popup_menu(menu, button)
 
 	# --- All Programs -------------------------------------------------------------------------

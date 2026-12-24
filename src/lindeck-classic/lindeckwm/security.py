@@ -78,7 +78,9 @@ def chkpwd(user, password, mode="nonull"):
 			try:
 				r = subprocess.run([helper, user, mode], input=password.encode() + b"\0", timeout=10,
 								   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-				return r.returncode == 0
+				# 0 accepted, 7 (PAM_AUTH_ERR) refused; anything else (no account, no
+				# information) says nothing, so it never locks anyone out for good.
+				return True if r.returncode == 0 else False if r.returncode == 7 else None
 			except (OSError, subprocess.SubprocessError):
 				break
 	return None
@@ -266,7 +268,8 @@ class SecurityDialog:
 		r = d.run()
 		d.destroy()
 		if r == Gtk.ResponseType.OK:
-			self.shell.shut_down("shutdown")
+			# Sona: "logoff", as "shutdown" turns the computer off there.
+			self.shell.shut_down("logoff" if on_sona() else "shutdown")
 
 	def change_password(self):
 		change_password_dialog(None)

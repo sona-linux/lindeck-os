@@ -651,6 +651,10 @@ class Progress:
 
 	def run(self, argv, done):
 		self.timer = GLib.timeout_add(150, lambda: (self.bar.pulse(), True)[1])
+		# Sona: not closed (Escape, the window's close button) before the command ends, so its
+		# result is always said and what it changes is never lost from view.
+		self.running = True
+		self.d.connect("delete-event", lambda *_: self.running)
 		self.ok = False
 		self.code = None
 		self.said = []
@@ -678,6 +682,7 @@ class Progress:
 
 	def finish(self, ok, done):
 		GLib.source_remove(self.timer)
+		self.running = False
 		self.ok = ok
 		self.bar.set_fraction(1.0 if ok else 0.0)
 		text = done(ok)

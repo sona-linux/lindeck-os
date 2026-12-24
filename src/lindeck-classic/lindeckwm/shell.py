@@ -7,7 +7,7 @@ import subprocess
 
 from gi.repository import Gdk, GLib, Gtk
 
-from . import apps, dialogs, settings, ui
+from . import apps, dialogs, settings, sona, ui
 from .appearance import Appearance
 from .notify import NotificationServer
 from .security import LockScreen, SecurityDialog
@@ -386,6 +386,9 @@ class Shell:
 		"""Closes every window as Windows does when it shuts down, then ends the session. A program
 		that keeps a window open (to ask about unsaved work) stops it, after a question."""
 		self.start_menu.hide()
+		if sona.on_sona():
+			# Sona: the Start menu's Shut down and Restart are the computer's too.
+			choice = {"shutdown": "poweroff", "restart": "reboot"}.get(choice, choice)
 		self.exit_status = RESTART_STATUS if choice == "restart" else 0
 		# Sona: Shut down and Restart are the computer's (dialogs.ShutDownDialog.SONA_CHOICES).
 		self.power = choice if choice in ("poweroff", "reboot") else None
@@ -418,6 +421,7 @@ class Shell:
 			self.quit()
 		else:
 			self.exit_status = 0
+			self.power = None  # Sona: cancelled, so a later end of the session doesn't power off
 			if left[0].id in self.wm.clients:
 				self.wm.activate(left[0])
 		return False

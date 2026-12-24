@@ -18,7 +18,9 @@ use stand-ins only: no real password, screen reader or Sona Manager is touched.
    "Press Enter to unlock", and Enter unlocked it. Now "passwd -S" tells the account whether it
    has a password (P), none (NP) or a locked one (L, which no password opens, so Enter unlocks,
    as before). Where passwd can't say and /etc/shadow can't be read, PAM's helper is asked
-   whether an empty password is accepted.
+   whether an empty password is accepted. Only its answers "accepted" (0) and "refused" (7)
+   count: any other (no such account, no information) says nothing, so nobody is locked out
+   for good by a fault.
    The password is checked by unix_chkpwd, which NixOS has only as its setuid wrapper in
    /run/wrappers/bin. That folder is looked in first, then PATH, then the usual folders.
 
@@ -79,4 +81,12 @@ use stand-ins only: no real password, screen reader or Sona Manager is touched.
    In LinDeck's app on Android, Shut Down ends the session. On a Sona computer the choices are
    Log off, Shut down (the computer turns off) and Restart (it starts again), as on Windows:
    the programs are closed first, as before, then systemctl powers off or restarts, as Sona's
-   own session does.
+   own session does. The Start menu's Shut down button and its Restart and Shut down do the
+   same, and that menu has Log off too; LinDeck Security's Log Off only logs off. A shut down
+   that is cancelled (a program still open) leaves nothing behind that could turn the
+   computer off later.
+
+9. A progress window stays until its command ends (lindeckwm/control.py)
+   Escape or the close button could close Date and Time's and Add or Remove Programs'
+   progress window while Sona Manager was still at work (or its password window open), and
+   its result was then never said. On Sona it stays open until the command ends.

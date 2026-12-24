@@ -116,18 +116,20 @@ def run_waiting(argv, stdin=None, timeout=3600):
 	from gi.repository import GLib
 
 	result = {}
+	done = threading.Event()
 
 	def work():
 		try:
 			result["r"] = subprocess.run(argv, input=stdin, capture_output=True, text=True, timeout=timeout)
 		except (OSError, subprocess.SubprocessError) as e:
 			result["e"] = e
+		done.set()
 		GLib.idle_add(lambda: False)  # wakes the loop below
 
 	t = threading.Thread(target=work, daemon=True)
 	t.start()
 	ctx = GLib.MainContext.default()
-	while t.is_alive():
+	while not done.is_set():
 		ctx.iteration(True)
 	t.join()
 	if "e" in result:
