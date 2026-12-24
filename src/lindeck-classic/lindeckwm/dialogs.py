@@ -4,7 +4,7 @@ import os
 
 from gi.repository import Gdk, Gtk
 
-from . import apps
+from . import apps, sona
 
 
 class RunDialog:
@@ -110,9 +110,19 @@ class ShutDownDialog:
 		("restart", "Restart", "Ends your session and starts it again."),
 	]
 
+	#: Sona: on a computer of its own (not inside LinDeck's app), Shut down and Restart are the
+	#: computer's, as on Windows, and Log off ends the session.
+	SONA_CHOICES = [
+		("logoff", "Log off", "Ends your session and closes all programs. You can log in again."),
+		("poweroff", "Shut down", "Ends your session, closes all programs and turns the computer off."),
+		("reboot", "Restart", "Ends your session, closes all programs and starts the computer again."),
+	]
+
 	def __init__(self, shell):
 		self.shell = shell
 		self.dialog = None
+		if sona.on_sona():
+			self.CHOICES = self.SONA_CHOICES
 
 	def show(self):
 		if self.dialog is not None:

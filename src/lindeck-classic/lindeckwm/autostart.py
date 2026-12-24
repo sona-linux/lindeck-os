@@ -4,6 +4,7 @@ starts itself."""
 
 import logging
 import os
+import shutil
 
 from gi.repository import Gio, GLib
 
@@ -57,9 +58,23 @@ def condition_ok(app):
 	return True
 
 
+#: Sona: its own startup entry for the screen reader is called linda.desktop too, and starts
+#: sona-reader (the reader the person chose, or none for an account with accessibility off). On
+#: Sona that entry runs here, as in Sona's other desktops, and lindeck-session starts no reader
+#: itself. A linda.desktop of the person's own (Hidden=true when they chose Orca) wins, as the
+#: autostart rules say.
+SONA_READER_ENTRIES = {"linda.desktop"}
+
+
+def skipped(name):
+	if name in SONA_READER_ENTRIES and shutil.which("sona-reader"):
+		return False
+	return name in SKIP
+
+
 def run():
 	for name, path in entries().items():
-		if name in SKIP:
+		if skipped(name):
 			continue
 		try:
 			app = Gio.DesktopAppInfo.new_from_filename(path)

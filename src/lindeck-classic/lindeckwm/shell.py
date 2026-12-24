@@ -3,6 +3,7 @@
 import configparser
 import logging
 import os
+import subprocess
 
 from gi.repository import Gdk, GLib, Gtk
 
@@ -88,6 +89,12 @@ class Shell:
 		self.on_settings_changed(self.appearance.cfg)
 
 	def quit(self):
+		if getattr(self, "power", None):
+			# Sona: as Sona's own session does at its end (sona-session, finish).
+			try:
+				subprocess.Popen(["systemctl", self.power], stdin=subprocess.DEVNULL)
+			except OSError as e:
+				log.warning("Cannot %s: %s", self.power, e)
 		if self.exit_status == RESTART_STATUS:
 			try:
 				open(RESTART_FILE, "w").close()
@@ -380,6 +387,8 @@ class Shell:
 		that keeps a window open (to ask about unsaved work) stops it, after a question."""
 		self.start_menu.hide()
 		self.exit_status = RESTART_STATUS if choice == "restart" else 0
+		# Sona: Shut down and Restart are the computer's (dialogs.ShutDownDialog.SONA_CHOICES).
+		self.power = choice if choice in ("poweroff", "reboot") else None
 		windows = self.wm.taskbar_clients()
 		for c in windows:
 			self.wm.close(c)

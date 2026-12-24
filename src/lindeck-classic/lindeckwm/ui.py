@@ -1,5 +1,7 @@
 """Small helpers for the shell's GTK windows."""
 
+import os
+
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -18,6 +20,15 @@ def _message_dialog_set_title(dialog, title):
 
 
 Gtk.MessageDialog.set_title = _message_dialog_set_title
+
+# Sona: on NixOS, the programs LinDeck starts get the session's environment, not that of LinDeck's
+# own wrapper (sona.py, restore_session_env), from the first turn of the main loop on.
+if os.environ.get("LINDECK_SESSION_ENV"):
+	from gi.repository import GLib  # noqa: E402
+
+	from . import sona as _sona  # noqa: E402
+
+	GLib.idle_add(_sona.restore_session_env)
 
 
 def name_dialogs():

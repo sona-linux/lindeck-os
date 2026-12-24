@@ -37,7 +37,8 @@ def distro():
 			key, _, value = line.strip().partition("=")
 			ids[key] = value.strip('"')
 	d = ids.get("ID", "")
-	return "arch" if d == "archarm" else d
+	# Sona: Sona on Arch names itself ID=sona, ID_LIKE=arch (Sona's own Arch packages).
+	return "arch" if d in ("archarm", "sona") else d
 
 
 DISTRO = distro()

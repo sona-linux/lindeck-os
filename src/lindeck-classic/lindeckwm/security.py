@@ -13,6 +13,7 @@ import subprocess
 from gi.repository import Gdk, GLib, Gtk
 
 from . import ui
+from .sona import find_program, on_sona, run_root
 from .ui import Atk
 
 log = logging.getLogger("lindeck-wm")
@@ -25,6 +26,17 @@ def user_name():
 def has_password(user):
 	"""Whether the account has a password: its /etc/shadow entry (readable in LinDeck's installations,
 	whose files belong to the app's user) has one."""
+	# Sona: on a normal computer /etc/shadow is root's alone, so reading it said "no password" for
+	# everyone, and Enter unlocked a locked screen. passwd -S tells the account its own status.
+	status = password_status(user)
+	if status is not None:
+		return status
+	if not os.access("/etc/shadow", os.R_OK):
+		# Sona: and when passwd can't say either, PAM's helper can: an empty password is accepted
+		# ("nullok") only for an account without one.
+		empty = chkpwd(user, "", "nullok")
+		if empty is not None:
+			return not empty
 	try:
 		with open("/etc/shadow", encoding="utf-8") as f:
 			for line in f:
@@ -36,15 +48,46 @@ def has_password(user):
 	return False
 
 
-def check_password(user, password):
-	for helper in ("/usr/bin/unix_chkpwd", "/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd"):
+def password_status(user):
+	"""Sona: True when the account has a usable password, False when it has none (or it is locked,
+	which no password opens), from passwd -S (P, NP or L); None when passwd cannot say."""
+	passwd = find_program("passwd")
+	if not passwd:
+		return None
+	try:
+		r = subprocess.run([passwd, "-S", user], capture_output=True, text=True, timeout=10,
+						   stdin=subprocess.DEVNULL)
+	except (OSError, subprocess.SubprocessError):
+		return None
+	words = r.stdout.split()
+	if r.returncode != 0 or len(words) < 2 or words[0] != user:
+		return None
+	if words[1] in ("P", "PS"):
+		return True
+	if words[1] in ("NP", "L", "LK"):
+		return False
+	return None
+
+
+def chkpwd(user, password, mode="nonull"):
+	"""Sona: whether unix_chkpwd, PAM's helper, accepts the password (None when it can't be run).
+	NixOS has it only as its setuid wrapper, /run/wrappers/bin/unix_chkpwd."""
+	found = find_program("unix_chkpwd")
+	for helper in ([found] if found else []) + ["/usr/bin/unix_chkpwd", "/usr/sbin/unix_chkpwd", "/sbin/unix_chkpwd"]:
 		if os.path.exists(helper):
 			try:
-				r = subprocess.run([helper, user, "nonull"], input=password.encode() + b"\0", timeout=10,
+				r = subprocess.run([helper, user, mode], input=password.encode() + b"\0", timeout=10,
 								   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 				return r.returncode == 0
 			except (OSError, subprocess.SubprocessError):
 				break
+	return None
+
+
+def check_password(user, password):
+	ok = chkpwd(user, password)
+	if ok is not None:
+		return ok
 	log.warning("unix_chkpwd is not available: the password is not checked")
 	return True
 
@@ -52,6 +95,15 @@ def check_password(user, password):
 def set_password(user, password):
 	"""Sets the password with chpasswd through sudo (LinDeck's user has sudo without a password); an
 	empty password removes it. Returns an error message or None."""
+	if on_sona():
+		# Sona: most people there have no sudo without a password, so sudo -n failed. Sona Manager
+		# changes it, as root through the password window (sona password USER, the new password
+		# on its input).
+		if not password:
+			return ("On Sona a password can't be removed here. Type a new password in both boxes, "
+					"or change accounts in Sona Manager, Accounts.")
+		ok, out = run_root(["password", user], stdin=password + "\n", timeout=300)
+		return None if ok else (out or "The password could not be changed.")
 	try:
 		if password:
 			r = subprocess.run(["sudo", "-n", "chpasswd"], input=f"{user}:{password}\n".encode(), timeout=30,
@@ -206,7 +258,8 @@ class SecurityDialog:
 		d = Gtk.MessageDialog(modal=True, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
 							  text="Are you sure you want to log off?")
 		d.set_title("Log Off LinDeck")
-		d.format_secondary_text("Logging off ends your session and closes all programs, as Shut Down does.")
+		d.format_secondary_text("Logging off ends your session and closes all programs, as Shut Down does."
+								if not on_sona() else "Logging off ends your session and closes all programs.")
 		d.add_button("_Log Off", Gtk.ResponseType.OK)
 		d.add_button("Cancel", Gtk.ResponseType.CANCEL)
 		d.set_default_response(Gtk.ResponseType.OK)
@@ -244,6 +297,9 @@ def change_password_dialog(parent):
 		grid.attach(Gtk.Label(label=label, use_underline=True, mnemonic_widget=w, xalign=0), 0, i, 1, 1)
 		grid.attach(w, 1, i, 1, 1)
 	note = Gtk.Label(label="Leave the new password empty to remove the password.", xalign=0, wrap=True)
+	if on_sona():
+		# Sona: Sona Manager changes it, and asks for the administrator's password first.
+		note.set_text("Sona Manager changes the password, and may ask for your password first.")
 	grid.attach(note, 0, len(rows), 2, 1)
 	d.show_all()
 	entries[0].grab_focus()

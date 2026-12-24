@@ -13,6 +13,27 @@ if command -v dbus-update-activation-environment >/dev/null; then
 		DESKTOP_SESSION GTK_MODULES NO_AT_BRIDGE QT_ACCESSIBILITY QT_LINUX_ACCESSIBILITY_ALWAYS_ON \
 		ACCESSIBILITY_ENABLED SAL_USE_VCLPLUGIN 2>/dev/null
 fi
+# Sona: Command Prompt for programs that open a terminal (xdg-terminal-exec), in this session only,
+# when install.sh put it in LinDeck's own folder (TERMINAL_EXEC=session): other desktops keep theirs.
+[ -x "@LIB@/bin/xdg-terminal-exec" ] && export PATH="@LIB@/bin:$PATH"
+# Sona: the screen reader is Sona's to start (sona-reader, from Sona's startup entries, which
+# lindeck-wm's autostart runs): the one the person chose in Sona Manager, or none for an account
+# with accessibility off, and never a second one, which would make the first one quit. On Arch
+# those entries are in /etc/xdg/sona, which Sona's own session start puts first.
+if command -v sona-reader >/dev/null; then
+	case ":${XDG_CONFIG_DIRS:-/etc/xdg}:" in
+	*:/etc/xdg/sona:*) ;;
+	*) [ -d /etc/xdg/sona/autostart ] && export XDG_CONFIG_DIRS="/etc/xdg/sona:${XDG_CONFIG_DIRS:-/etc/xdg}" ;;
+	esac
+	command -v dbus-update-activation-environment >/dev/null &&
+		dbus-update-activation-environment --systemd XDG_CONFIG_DIRS 2>/dev/null
+	# The environment programs are started with (lindeckwm/sona.py, restore_session_env): on NixOS
+	# lindeck-wm's own wrapper adds its libraries' folders, which they must not inherit.
+	if [ -n "${XDG_RUNTIME_DIR:-}" ] && env -0 >"$XDG_RUNTIME_DIR/lindeck-session-env" 2>/dev/null; then
+		export LINDECK_SESSION_ENV="$XDG_RUNTIME_DIR/lindeck-session-env"
+	fi
+	exec lindeck-wm
+fi
 # The screen reader: LINDA, unless the user chose another in ~/.config/lindeck-wm/screen-reader
 # ("linda", "orca" or "none").
 reader=linda

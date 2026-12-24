@@ -13,7 +13,7 @@ import threading
 from . import ui  # noqa: I001  (GTK 3, before anything imports Gtk)
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import apps, settings  # noqa: E402
+from . import apps, settings, sona  # noqa: E402
 
 #: The package helper (search, install, remove for each distribution): beside this package, in
 #: /usr/lib/lindeck-classic or in LinDeck's /run/lindeck/distro.
@@ -378,8 +378,17 @@ def folder_options(parent):
 	sheet.run()
 
 
+def fonts_folder():
+	"""Sona: the fonts folder, which NixOS keeps in its system profile, not in /usr/share/fonts."""
+	for d in ["/usr/share/fonts"] + [os.path.join(d, "fonts") for d in GLib.get_system_data_dirs()] \
+			+ ["/run/current-system/sw/share/X11/fonts"]:
+		if os.path.isdir(d):
+			return d
+	return "/usr/share/fonts"
+
+
 def fonts(parent):
-	apps.run_argv(["lindeck-explorer", "/usr/share/fonts"])
+	apps.run_argv(["lindeck-explorer", fonts_folder()])
 
 
 def system(parent):
@@ -425,6 +434,14 @@ def system(parent):
 	sheet.run()
 
 
+def zone_table():
+	"""Sona: the time zones' list, from TZDIR or wherever the system keeps it (NixOS: /etc/zoneinfo)."""
+	for d in (os.environ.get("TZDIR"), "/usr/share/zoneinfo", "/etc/zoneinfo"):
+		if d and os.path.exists(os.path.join(d, "zone1970.tab")):
+			return os.path.join(d, "zone1970.tab")
+	return "/usr/share/zoneinfo/zone1970.tab"
+
+
 def date_time(parent):
 	sheet = PropertySheet(parent, "Date and Time Properties", lambda: save())
 	dt = sheet.tab("_Date & Time")
@@ -433,11 +450,12 @@ def date_time(parent):
 	dt.add(cal)
 	now = GLib.DateTime.new_now_local()
 	clock = info_label(dt, now.format("%X") + "\n" + now.format("%A, %B %e, %Y"))
-	info_label(dt, "LinDeck takes the date and time from Android.")
+	info_label(dt, "Sona sets the date and time from the internet. Sona Manager, Date and Time, has more."
+			   if sona.on_sona() else "LinDeck takes the date and time from Android.")
 	tz = sheet.tab("_Time Zone")
 	zones = []
 	try:
-		with open("/usr/share/zoneinfo/zone1970.tab", encoding="utf-8") as f:
+		with open(zone_table(), encoding="utf-8") as f:
 			zones = sorted({line.split("\t")[2].strip() for line in f if line and not line.startswith("#")})
 	except (OSError, IndexError):
 		zones = ["UTC"]
@@ -452,7 +470,21 @@ def date_time(parent):
 	def save():
 		chosen = zone.get_active_id()
 		if chosen and chosen != current:
-			ok, out = run_root(["ln", "-sf", f"/usr/share/zoneinfo/{chosen}", "/etc/localtime"])
+			if sona.on_sona():
+				# Sona: the time zone is part of the system's settings (on NixOS its configuration,
+				# which a link in /etc can't change): Sona Manager sets it, as root, asking for the
+				# password in the desktop's password window. On NixOS that builds the system anew,
+				# which takes a few minutes, so its progress is shown.
+				argv = sona.as_root(["set", "time.timeZone", json.dumps(chosen)])
+				name = chosen.replace("_", " ")
+				prog = Progress(sheet.d, "Date and Time", f"Changing the time zone to {name}...")
+				prog.run(argv or ["false"], lambda ok: f"The time zone is now {name}." if ok
+						 else "The time zone could not be changed.")
+				ok, out = prog.ok, ""
+				if not ok:
+					return
+			else:
+				ok, out = run_root(["ln", "-sf", f"/usr/share/zoneinfo/{chosen}", "/etc/localtime"])
 			if not ok:
 				message(sheet.d, f"The time zone could not be changed: {out}", Gtk.MessageType.ERROR)
 			else:
@@ -619,13 +651,18 @@ class Progress:
 
 	def run(self, argv, done):
 		self.timer = GLib.timeout_add(150, lambda: (self.bar.pulse(), True)[1])
+		self.ok = False
+		self.code = None
+		self.said = []
 
 		def work():
 			try:
 				p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 				for line in p.stdout:
+					self.said.append(line)
 					GLib.idle_add(self.append, line)
-				ok = p.wait() == 0
+				self.code = p.wait()
+				ok = self.code == 0
 			except OSError as e:
 				GLib.idle_add(self.append, str(e) + "\n")
 				ok = False
@@ -641,12 +678,33 @@ class Progress:
 
 	def finish(self, ok, done):
 		GLib.source_remove(self.timer)
+		self.ok = ok
 		self.bar.set_fraction(1.0 if ok else 0.0)
-		self.label.set_text(done(ok))
+		text = done(ok)
+		if not ok and sona.on_sona():
+			# Sona: why, in the words that are read, not only in Details.
+			text += " " + sona.root_failed_reason(self.code if self.code is not None else 1, "".join(self.said))
+		self.label.set_text(text)
 		ui.acc(self.label, name=self.label.get_text())
 		self.close.set_sensitive(True)
 		self.close.grab_focus()
+		if sona.on_sona():
+			# Sona: the result in a message box of its own, which the screen reader reads as it opens:
+			# a label that changes is not read.
+			message(self.d, text, Gtk.MessageType.INFO if ok else Gtk.MessageType.ERROR, self.d.get_title())
+			self.close.grab_focus()
 		return False
+
+
+def software_argv(op, pkg):
+	"""The command that installs or removes a package as root. Sona: Sona Manager does it (sona add,
+	sona remove), as root through the password window when a password is needed; on NixOS the
+	program becomes part of the system's configuration, which a package manager can't change."""
+	if sona.on_sona():
+		argv = sona.as_root(["add" if op == "install" else "remove", pkg])
+		if argv:
+			return argv
+	return ["sudo", "-n", sys.executable, SOFTWARE, op, pkg]
 
 
 def add_remove(parent):
@@ -682,8 +740,12 @@ def add_remove(parent):
 		if path is None:
 			return
 		name, desktop_file, _comment = store[path]
-		r = subprocess.run([sys.executable, SOFTWARE, "owner", desktop_file], capture_output=True, text=True)
-		pkg = r.stdout.strip()
+		if sona.on_sona() and sona.on_nixos():
+			# Sona: on NixOS a program is part of the system; Sona Manager's list says which.
+			pkg = sona.nix_owner(desktop_file)
+		else:
+			r = subprocess.run([sys.executable, SOFTWARE, "owner", desktop_file], capture_output=True, text=True)
+			pkg = r.stdout.strip()
 		if not pkg:
 			message(sheet.d, f"'{name}' was not installed from a package; it cannot be removed here.",
 					Gtk.MessageType.ERROR, "Add or Remove Programs")
@@ -698,7 +760,7 @@ def add_remove(parent):
 		if ans != Gtk.ResponseType.YES:
 			return
 		Progress(sheet.d, "Add or Remove Programs", f"Removing {name}...").run(
-			["sudo", "-n", sys.executable, SOFTWARE, "remove", pkg],
+			software_argv("remove", pkg),
 			lambda ok: f"{name} was removed." if ok else f"{name} could not be removed.")
 		fill()
 
@@ -732,11 +794,18 @@ def add_remove(parent):
 		if not text:
 			return
 		found.clear()
-		r = subprocess.run([sys.executable, SOFTWARE, "search", text], capture_output=True, text=True)
-		for line in r.stdout.splitlines()[:300]:
-			parts = line.split("\t")
-			if len(parts) >= 3:
-				found.append([parts[0], "Installed" if parts[1] == "1" else "", parts[2]])
+		if sona.on_sona():
+			# Sona: Sona Manager finds them (sona find), on NixOS in Sona's programs and nixpkgs.
+			rows = sona.search_rows(text)
+			have = sona.installed_names()
+			for pkg, desc in rows[:300]:
+				found.append([pkg, "Installed" if pkg in have else "", desc])
+		else:
+			r = subprocess.run([sys.executable, SOFTWARE, "search", text], capture_output=True, text=True)
+			for line in r.stdout.splitlines()[:300]:
+				parts = line.split("\t")
+				if len(parts) >= 3:
+					found.append([parts[0], "Installed" if parts[1] == "1" else "", parts[2]])
 		if len(found):
 			fview.set_cursor(Gtk.TreePath.new_first(), None, False)
 			fview.grab_focus()
@@ -748,8 +817,19 @@ def add_remove(parent):
 		if path is None:
 			return
 		pkg = found[path][0]
+		if sona.on_sona() and not sona.on_nixos():
+			# Sona on Arch: Sona Manager installs a package with an update of the whole system.
+			q = Gtk.MessageDialog(transient_for=sheet.d, modal=True, message_type=Gtk.MessageType.QUESTION,
+								  buttons=Gtk.ButtonsType.YES_NO,
+								  text=f"Install {pkg} and update the whole Arch system?")
+			q.set_title("Add or Remove Programs")
+			q.set_default_response(Gtk.ResponseType.YES)
+			ans = q.run()
+			q.destroy()
+			if ans != Gtk.ResponseType.YES:
+				return
 		Progress(sheet.d, "Add or Remove Programs", f"Installing {pkg}...").run(
-			["sudo", "-n", sys.executable, SOFTWARE, "install", pkg],
+			software_argv("install", pkg),
 			lambda ok: f"{pkg} was installed. It is in the Start menu." if ok else f"{pkg} could not be installed.")
 		fill()
 		found[path][1] = "Installed"

@@ -1,0 +1,82 @@
+Sona's changes to LinDeck Classic
+==================================
+
+LinDeck OS and LinDeck Classic are Aaron's work (github.com/aaron-gh/lindeck-os), under the GNU
+General Public License, version 3 or later (LICENSE). This branch, "sona", is a fork of it for
+Sona (sonalinux.com), a Linux for blind people on NixOS and on Arch, where LinDeck Classic is one
+of the desktops a person can choose. The changes are small and marked "Sona:" in the code, so that
+Aaron's newer work can be merged in. Everything Sona does differently is in
+src/lindeck-classic/lindeckwm/sona.py, and is used only on a Sona computer (Sona Manager, the
+"sona" command, and sona-reader are installed). Elsewhere LinDeck Classic works as before.
+
+Tests of these changes: tests/sona/test_sona.py (tests/sona/run.sh runs them with Nix). They
+use stand-ins only: no real password, screen reader or Sona Manager is touched.
+
+1. The lock screen asks for the password (lindeckwm/security.py)
+   Windows+L and Lock Computer looked in /etc/shadow for a password. On a normal computer only
+   root can read that file, so every account looked as if it had none, the lock screen said
+   "Press Enter to unlock", and Enter unlocked it. Now "passwd -S" tells the account whether it
+   has a password (P), none (NP) or a locked one (L, which no password opens, so Enter unlocks,
+   as before). Where passwd can't say and /etc/shadow can't be read, PAM's helper is asked
+   whether an empty password is accepted.
+   The password is checked by unix_chkpwd, which NixOS has only as its setuid wrapper in
+   /run/wrappers/bin. That folder is looked in first, then PATH, then the usual folders.
+
+2. The screen reader is Sona's to start (lindeck-session, lindeckwm/autostart.py)
+   lindeck-session started Linda (or Orca) itself. On Sona the screen reader is started by Sona's
+   own startup entry, linda.desktop, which runs sona-reader: the reader the person chose in Sona
+   Manager (Linda, Orca or Cthulhu), or none for an account with accessibility off. A second
+   Linda makes the running one quit, and the person is left in silence. So on Sona
+   lindeck-session starts no reader, and the autostart runs Sona's linda.desktop (it skipped
+   every linda.desktop before). On Arch, Sona keeps its startup entries in /etc/xdg/sona, which
+   lindeck-session now puts first, as Sona's own session does.
+
+3. Add or Remove Programs uses Sona Manager (lindeckwm/control.py, lindeckwm/sona.py)
+   It installed and removed with apt, dnf or pacman through "sudo -n", which fails for anyone
+   whose sudo asks for a password, and on NixOS a program is part of the system's
+   configuration, which no package manager changes. On Sona, Find asks Sona Manager
+   ("sona find"), Install runs "sona add NAME" and Remove "sona remove NAME", as root through
+   sudo when no password is needed, else pkexec, which asks for the password in the desktop's
+   password window. On NixOS the package a program came from is found from its menu entry's
+   place in the store and Sona Manager's list of what is installed. On Arch, Install first asks
+   whether to update the whole system with it, as Sona Manager does there.
+   The result, and the reason when something fails, is said in a message box of its own, which
+   the screen reader reads (a label that changes is not read).
+   software.py also takes ID=sona (Sona on Arch) as Arch.
+
+4. The time zone and the password through Sona Manager (lindeckwm/control.py, security.py)
+   The time zone was set with "sudo -n ln -sf ... /etc/localtime", and the password with
+   "sudo -n chpasswd" or "passwd -d". Both failed quietly for most people. On NixOS the time
+   zone is part of the configuration, and a link in /etc can't change it. On Sona, Date and
+   Time runs "sona set time.timeZone ZONE" (with its progress shown: on NixOS it builds the
+   system anew), and Change Password "sona password USER", with the new password on its input.
+   Sona Manager does not remove passwords, so an empty new password is turned down with a
+   message that says so.
+   Both run while the window manager goes on working (sona.run_waiting): Change Password is
+   lindeck-wm's own dialog, and the password window has to come up meanwhile.
+
+5. Where things are (install.sh, lindeckwm/control.py)
+   install.sh takes PREFIX (default /usr), PYTHON (default python3) and TERMINAL_EXEC (below)
+   from the environment, so Nix can install it into the store. The login screen's entry names
+   lindeck-session by its full path.
+   The time zones' list is found through TZDIR, /usr/share/zoneinfo or /etc/zoneinfo (NixOS),
+   and Fonts opens the first fonts folder there is (NixOS has none in /usr/share).
+
+6. Command Prompt for terminal programs only in LinDeck's session (install.sh, lindeck-session)
+   LinDeck's own xdg-terminal-exec in /usr/bin made Command Prompt the terminal of every
+   desktop, Sona's own and MATE too, where Sona uses MATE Terminal. With TERMINAL_EXEC=session
+   it goes into LinDeck's own folder (PREFIX/lib/lindeck-classic/bin), which lindeck-session
+   puts first on PATH: Command Prompt in LinDeck, each desktop's own terminal elsewhere.
+   Without it, install.sh does what it did.
+
+7. The programs LinDeck starts get the session's environment (lindeckwm/ui.py, sona.py)
+   On NixOS LinDeck's programs run through a wrapper that adds the folders of its own libraries
+   to the environment. lindeck-session writes the session's environment down first, and once
+   LinDeck is up it puts those values back, so the programs it starts don't inherit them, as
+   Sona's own session does.
+
+8. Shut Down turns the computer off (lindeckwm/dialogs.py, shell.py)
+   In LinDeck's app on Android, Shut Down ends the session. On a Sona computer the choices are
+   Log off, Shut down (the computer turns off) and Restart (it starts again), as on Windows:
+   the programs are closed first, as before, then systemctl powers off or restarts, as Sona's
+   own session does.

@@ -3,28 +3,44 @@
 # the Python package in /usr/lib/lindeck-classic, launchers in /usr/bin, desktop entries, the
 # session for login screens, and the file associations of LinDeck Classic's sessions.
 # Usage: install.sh DESTDIR
+# Sona: three settings, from the environment, whose defaults are LinDeck's own:
+#   PREFIX=/usr          where it goes (Nix: the package's own folder in the store, DESTDIR empty)
+#   PYTHON=python3       the Python the launchers run (Nix: one that has PyGObject and the rest)
+#   TERMINAL_EXEC=global xdg-terminal-exec in PREFIX/bin, for every desktop; "session" puts it in
+#                        LinDeck's own folder, which only LinDeck Classic's session adds to PATH, so
+#                        other desktops keep their own terminal (Sona's MATE Terminal)
 set -euo pipefail
-DESTDIR=${1:?DESTDIR}
+DESTDIR=${1?DESTDIR}
 HERE=$(cd "$(dirname "$0")" && pwd)
-LIB=/usr/lib/lindeck-classic
-install -d "$DESTDIR$LIB/lindeckwm" "$DESTDIR/usr/bin" "$DESTDIR/usr/share/applications" "$DESTDIR/usr/share/xsessions"
+PREFIX=${PREFIX:-/usr}
+PYTHON=${PYTHON:-python3}
+TERMINAL_EXEC=${TERMINAL_EXEC:-global}
+LIB=$PREFIX/lib/lindeck-classic
+install -d "$DESTDIR$LIB/lindeckwm" "$DESTDIR$PREFIX/bin" "$DESTDIR$PREFIX/share/applications" "$DESTDIR$PREFIX/share/xsessions"
 install -m 644 "$HERE"/lindeckwm/*.py "$DESTDIR$LIB/lindeckwm/"
 install -m 755 "$HERE"/lindeck-*.py "$HERE/software.py" "$DESTDIR$LIB/"
 for n in wm explorer taskmgr notepad calc cmd pictures control; do
-	printf '#!/bin/sh\nexec python3 %s/lindeck-%s.py "$@"\n' "$LIB" "$n" >"$DESTDIR/usr/bin/lindeck-$n"
-	chmod 755 "$DESTDIR/usr/bin/lindeck-$n"
+	printf '#!/bin/sh\nexec %s %s/lindeck-%s.py "$@"\n' "$PYTHON" "$LIB" "$n" >"$DESTDIR$PREFIX/bin/lindeck-$n"
+	chmod 755 "$DESTDIR$PREFIX/bin/lindeck-$n"
 done
-install -m 755 "$HERE/lindeck-session" "$DESTDIR/usr/bin/lindeck-session"
+sed "s|@LIB@|$LIB|g" "$HERE/lindeck-session" >"$DESTDIR$PREFIX/bin/lindeck-session"
+chmod 755 "$DESTDIR$PREFIX/bin/lindeck-session"
 # Programs that open a terminal (Terminal=true entries; GLib's xdg-terminal-exec): Command Prompt.
-printf '#!/bin/sh\nexec lindeck-cmd -x "$@"\n' >"$DESTDIR/usr/bin/xdg-terminal-exec"
-chmod 755 "$DESTDIR/usr/bin/xdg-terminal-exec"
+if [ "$TERMINAL_EXEC" = session ]; then
+	install -d "$DESTDIR$LIB/bin"
+	TERM_EXEC=$DESTDIR$LIB/bin/xdg-terminal-exec
+else
+	TERM_EXEC=$DESTDIR$PREFIX/bin/xdg-terminal-exec
+fi
+printf '#!/bin/sh\nexec %s/bin/lindeck-cmd -x "$@"\n' "$PREFIX" >"$TERM_EXEC"
+chmod 755 "$TERM_EXEC"
 
-cat >"$DESTDIR/usr/share/xsessions/lindeck-classic.desktop" <<'ENTRY'
+cat >"$DESTDIR$PREFIX/share/xsessions/lindeck-classic.desktop" <<ENTRY
 [Desktop Entry]
 Type=Application
 Name=LinDeck Classic
 Comment=A desktop that works as Windows XP and 7 do, with the LINDA screen reader
-Exec=lindeck-session
+Exec=$PREFIX/bin/lindeck-session
 DesktopNames=LinDeck
 ENTRY
 
@@ -34,7 +50,7 @@ from lindeckwm.archive import MIME_TYPES; print(';'.join(MIME_TYPES) + ';')")
 TEXT="text/plain;text/x-log;text/x-readme;text/markdown;application/x-shellscript;text/x-python;text/csv;application/json;application/xml;text/xml;"
 IMAGES="image/png;image/jpeg;image/gif;image/bmp;image/tiff;image/webp;image/svg+xml;image/x-icon;image/avif;image/heic;image/jxl;"
 entry() { # file name, then the entry's lines
-	local file=$DESTDIR/usr/share/applications/$1
+	local file=$DESTDIR$PREFIX/share/applications/$1
 	shift
 	{
 		echo "[Desktop Entry]"
@@ -67,4 +83,4 @@ entry lindeck-taskmgr.desktop "Name=Task Manager" "Comment=See and end running p
 	for m in ${TEXT//;/ }; do echo "$m=lindeck-notepad.desktop"; done
 	for m in ${IMAGES//;/ }; do echo "$m=lindeck-pictures.desktop"; done
 	echo "application/pdf=firefox.desktop"
-} >"$DESTDIR/usr/share/applications/lindeck-mimeapps.list"
+} >"$DESTDIR$PREFIX/share/applications/lindeck-mimeapps.list"
